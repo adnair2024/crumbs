@@ -1,0 +1,96 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/adnair2024/crumbs/internal/spec"
+	"github.com/adnair2024/crumbs/internal/sync"
+)
+
+func TestInitScaffoldsAndWritesPointer(t *testing.T) {
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, nil, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+
+	for _, rel := range []string{".crumbs/index.md", ".crumbs/modules/testing.md", ".crumbs/.gitignore", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("missing %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err == nil {
+		t.Error("AGENTS.md written without --agent codex")
+	}
+
+	c, err := spec.Load(filepath.Join(dir, ".crumbs"))
+	if err != nil {
+		t.Fatalf("scaffold doesn't load: %v", err)
+	}
+	if w := c.Warnings(); len(w) != 0 {
+		t.Errorf("scaffold has warnings: %q", w)
+	}
+	pointer, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	if !sync.IsManaged(pointer) || !strings.Contains(string(pointer), ".crumbs/modules/testing.md") {
+		t.Errorf("pointer file:\n%s", pointer)
+	}
+}
+
+func TestInitKeepsExistingCrumbs(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(dir, ".crumbs", "index.md")
+	if err := os.MkdirAll(filepath.Dir(index), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(index, []byte("# Mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, []string{"--agent", "all"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+	got, _ := os.ReadFile(index)
+	if string(got) != "# Mine\n" {
+		t.Errorf("index.md overwritten: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".crumbs", "modules", "testing.md")); err == nil {
+		t.Error("starter module added to an existing crumbs folder")
+	}
+	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
+		data, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil || !strings.Contains(string(data), "# Mine") {
+			t.Errorf("%s not built from the existing index: %v\n%s", f, err, data)
+		}
+	}
+}
+
+func TestInitRefusesHandWrittenPointer(t *testing.T) {
+	dir := t.TempDir()
+	mine := filepath.Join(dir, "CLAUDE.md")
+	if err := os.WriteFile(mine, []byte("# hand written\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, nil, &out, &errOut); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "isn't managed by crumbs") {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+	got, _ := os.ReadFile(mine)
+	if string(got) != "# hand written\n" {
+		t.Errorf("CLAUDE.md changed: %q", got)
+	}
+}
+
+func TestInitUnknownAgent(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := runInit(t.TempDir(), []string{"--agent", "gpt"}, &out, &errOut); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+}

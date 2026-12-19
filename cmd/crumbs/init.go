@@ -1,0 +1,161 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/adnair2024/crumbs/internal/spec"
+	"github.com/adnair2024/crumbs/internal/sync"
+)
+
+const starterIndex = `# Project map
+
+Always-on context. Keep this file short (under ~100 lines): global rules,
+key commands, and one line per module. Put detail in modules/.
+
+## Commands
+
+- Build: ` + "`TODO`" + `
+- Test: ` + "`TODO`" + `
+
+## Rules
+
+- TODO: the few rules every task needs.
+
+## Modules
+
+- testing: how tests are written and run
+`
+
+const starterModule = `---
+paths:
+  - "**/*_test.*"
+  - "test/**"
+triggers:
+  - test
+  - testing
+---
+# Testing
+
+Loaded only when the task touches tests. Replace this with how tests are
+written and run in this repo.
+`
+
+// localIgnore keeps crumbs telemetry out of git.
+const localIgnore = ".local/\n"
+
+// runInit scaffolds .crumbs/ in dir (if missing) and writes pointer files
+// for the chosen agents. Existing crumbs files are never overwritten.
+func runInit(dir string, args []string, stdout, stderr io.Writer) int {
+	fl := flag.NewFlagSet("init", flag.ContinueOnError)
+	fl.SetOutput(stderr)
+	agents := fl.String("agent", "claude", "pointer files to write: "+agentNames()+", or all")
+	if err := fl.Parse(args); err != nil {
+		return 2
+	}
+
+	targets, err := pickTargets(*agents)
+	if err != nil {
+		fmt.Fprintln(stderr, "crumbs init:", err)
+		return 2
+	}
+
+	root := filepath.Join(dir, spec.Dir)
+	files := []struct{ path, content string }{
+		{filepath.Join(root, spec.IndexFile), starterIndex},
+		{filepath.Join(root, spec.ModulesDir, "testing.md"), starterModule},
+		{filepath.Join(root, ".gitignore"), localIgnore},
+	}
+	if _, err := os.Stat(filepath.Join(root, spec.IndexFile)); err == nil {
+		files = files[2:] // existing crumbs folder: only add what's missing
+	}
+	for _, f := range files {
+		created, err := writeIfMissing(f.path, f.content)
+		if err != nil {
+			fmt.Fprintln(stderr, "crumbs init:", err)
+			return 1
+		}
+		if created {
+			rel, _ := filepath.Rel(dir, f.path)
+			fmt.Fprintf(stdout, "  + %s\n", filepath.ToSlash(rel))
+		}
+	}
+
+	c, err := spec.Load(root)
+	if err != nil {
+		fmt.Fprintln(stderr, "crumbs init:", err)
+		return 1
+	}
+
+	code := 0
+	for _, t := range targets {
+		changed, err := sync.Write(dir, t, c)
+		switch {
+		case errors.Is(err, sync.ErrUnmanaged):
+			fmt.Fprintf(stderr, "  ! %s already exists and isn't managed by crumbs; "+
+				"move its rules into %s/%s, delete it, and rerun init\n", t.File, spec.Dir, spec.IndexFile)
+			code = 1
+		case err != nil:
+			fmt.Fprintln(stderr, "crumbs init:", err)
+			return 1
+		case changed:
+			fmt.Fprintf(stdout, "  + %s (managed)\n", t.File)
+		default:
+			fmt.Fprintf(stdout, "  = %s is up to date\n", t.File)
+		}
+	}
+	if code == 0 {
+		fmt.Fprintln(stdout, "crumbs: trail laid. Edit .crumbs/index.md to get started.")
+	}
+	return code
+}
+
+func pickTargets(names string) ([]sync.Target, error) {
+	if names == "all" {
+		return sync.Targets, nil
+	}
+	var out []sync.Target
+	for _, name := range strings.Split(names, ",") {
+		t, ok := sync.TargetFor(strings.TrimSpace(name))
+		if !ok {
+			return nil, fmt.Errorf("unknown agent %q (want %s, or all)", name, agentNames())
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func agentNames() string {
+	names := make([]string, len(sync.Targets))
+	for i, t := range sync.Targets {
+		names[i] = t.Agent
+	}
+	return strings.Join(names, ", ")
+}
+
+// writeIfMissing creates path with content unless it already exists.
+func writeIfMissing(path, content string) (bool, error) {
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return false, err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		return false, err
+	}
+	return true, f.Close()
+}
