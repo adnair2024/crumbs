@@ -169,6 +169,9 @@ func replaceSource(dir, src string, raw []byte, stdout, stderr io.Writer) int {
 	}
 	rel, _ := filepath.Rel(dir, backup)
 	fmt.Fprintf(stdout, "  ~ %s (managed; original saved to %s)\n", name, filepath.ToSlash(rel))
+	if target.Agent == "claude" {
+		fmt.Fprintln(stdout, "\nRun `crumbs init` to add the Claude Code hooks that load modules as Claude works.")
+	}
 	return 0
 }
 

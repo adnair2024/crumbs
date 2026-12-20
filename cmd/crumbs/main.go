@@ -20,7 +20,7 @@ Usage:
 
 Commands:
   init      scaffold .crumbs/ and a managed pointer file
-            --agent claude|codex|all (default claude)
+            --agent claude|codex|all (default claude), --no-hooks
   split     break an existing CLAUDE.md or AGENTS.md into .crumbs/
             --dry-run to preview, --replace to swap in a managed pointer
   why       show which crumbs load for a path or task, and why
