@@ -12,7 +12,7 @@ func testRepo(t *testing.T) *Repo {
 	root := t.TempDir()
 	for _, f := range []string{
 		"main.go", "internal/spec/match.go", "internal/tui/styles.go",
-		"node_modules/pkg/index.js", ".git/HEAD", "Makefile",
+		"node_modules/pkg/index.js", ".git/HEAD", "Makefile", "a/doc.go", "b/doc.go",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -45,14 +45,20 @@ func TestGuessPaths(t *testing.T) {
 		text string
 		want []string
 	}{
-		{"Login lives in `src/auth/`.", []string{"src/auth/**"}},
+		{"Login lives in `internal/tui/`.", []string{"internal/tui/**"}},
+		{"Login lives in `src/auth/`.", nil},
+		{"Example: `src/auth/**` and *.py", nil},
 		{"See internal/spec for parsing.", []string{"internal/spec/**"}},
 		{"Edit internal/spec/match.go and internal/spec/", []string{"internal/spec/**"}},
-		{"Put styles in styles.go.", []string{"**/styles.go"}},
-		{"Tests live in *_test.go files", []string{"**/*_test.go"}},
+		{"Put styles in styles.go.", []string{"internal/tui/styles.go"}},
+		{"match.go and styles.go under internal/tui/", []string{"internal/spec/match.go", "internal/tui/**"}},
+		{"Each package has a doc.go", []string{"**/doc.go"}},
+		{"Specs live in *.go files", []string{"**/*.go"}},
 		{"Run make via the Makefile", []string{"Makefile"}},
-		{"docs/api.md (planned)", []string{"docs/api.md"}},
-		{"Use ./cmd/crumbs/main.go", []string{"cmd/crumbs/main.go"}},
+		{"docs/api.md (planned)", nil},
+		{"Tree:\n  internal/\n    spec/\n    planned/", []string{"internal/**"}},
+		{"Test the build in a test", nil},
+		{"Use ./internal/spec/match.go", []string{"internal/spec/match.go"}},
 		{"Read/write and/or io/fs text/plain", nil},
 		{"See https://example.com/a/b.html and github.com/x/y", nil},
 		{"Never touch /etc/ssh/sshd_config or ~/.ssh/config", nil},
@@ -68,8 +74,8 @@ func TestGuessPaths(t *testing.T) {
 }
 
 func TestGuessPathsNoRepo(t *testing.T) {
-	got := GuessPaths("Handlers live in src/api/ and helpers in lib/util.ts; see styles.go", nil)
-	want := []string{"src/api/**", "lib/util.ts"}
+	got := GuessPaths("Handlers live in src/api/ and helpers in lib/util.ts; tests in *_test.go; see styles.go and/or io/fs", nil)
+	want := []string{"src/api/**", "lib/util.ts", "**/*_test.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

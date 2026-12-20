@@ -23,7 +23,7 @@ const (
 type Repo struct {
 	files map[string]bool // slash paths relative to the root
 	dirs  map[string]bool
-	base  map[string]bool // file base names
+	base  map[string][]string // file base name -> paths with that name
 }
 
 // skipDirs are never walked: they are huge, generated, or crumbs' own.
@@ -35,7 +35,7 @@ var skipDirs = map[string]bool{
 // ScanRepo lists files under root, skipping VCS, dependency, and build
 // folders. It stops quietly after a large number of files.
 func ScanRepo(root string) (*Repo, error) {
-	r := &Repo{files: map[string]bool{}, dirs: map[string]bool{}, base: map[string]bool{}}
+	r := &Repo{files: map[string]bool{}, dirs: map[string]bool{}, base: map[string][]string{}}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable entries just aren't candidates
@@ -56,7 +56,7 @@ func ScanRepo(root string) (*Repo, error) {
 			return fs.SkipAll
 		}
 		r.files[rel] = true
-		r.base[d.Name()] = true
+		r.base[d.Name()] = append(r.base[d.Name()], rel)
 		return nil
 	})
 	return r, err
@@ -66,19 +66,45 @@ func (r *Repo) isFile(p string) bool { return r != nil && r.files[p] }
 
 func (r *Repo) isDir(p string) bool { return r != nil && r.dirs[p] }
 
-func (r *Repo) hasBase(name string) bool { return r != nil && r.base[name] }
+// matchesAny reports whether any file in the repo matches the glob.
+func (r *Repo) matchesAny(pattern string) bool {
+	if r == nil {
+		return false
+	}
+	for f := range r.files {
+		if spec.MatchPath(pattern, f) {
+			return true
+		}
+	}
+	return false
+}
+
+// empty reports whether there is nothing to check guesses against, as when
+// splitting a file outside any repo. Guesses then go by shape alone.
+func (r *Repo) empty() bool { return r == nil || len(r.files) == 0 }
+
+// withBase returns the files named name anywhere in the repo.
+func (r *Repo) withBase(name string) []string {
+	if r == nil {
+		return nil
+	}
+	return r.base[name]
+}
 
 // GuessPaths finds file and folder names in a section and turns them into
 // module path globs:
 //
 //	src/auth/          -> src/auth/**
-//	internal/spec      -> internal/spec/**  (if it is a folder in the repo)
+//	internal/spec      -> internal/spec/**  (a folder in the repo)
 //	internal/x/a.go    -> internal/x/a.go
 //	*_test.go          -> **/*_test.go
-//	styles.go          -> **/styles.go      (if some file has that name)
+//	styles.go          -> internal/tui/styles.go  (the one file with that name)
+//	util.go            -> **/util.go        (if several files have that name)
 //
-// URLs, absolute system paths, module import paths, and prose like
-// "and/or" are skipped. A file already covered by a folder glob is dropped.
+// When the repo has files, a guess must name something that exists (or be
+// a glob matching something), which drops prose like "and/or", Go import paths, and folders
+// from planned-layout diagrams. URLs and absolute system paths are always
+// skipped. A file already covered by a folder glob is dropped.
 func GuessPaths(text string, repo *Repo) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -160,30 +186,45 @@ func toPattern(tok string, repo *Repo) (string, bool) {
 
 	switch {
 	case strings.Contains(clean, "*"):
-		return clean, true
-	case dirOnly || repo.isDir(clean):
+		return clean, repo.empty() || repo.matchesAny(clean)
+	case repo.isDir(clean):
 		return clean + "/**", true
-	case repo.isFile(clean) || hasExt(segs[len(segs)-1]):
+	case repo.isFile(clean):
+		return clean, true
+	case !repo.empty() && !dirOnly:
+		// The repo has files and this isn't one of them: likely prose
+		// ("and/or"), an import path ("io/fs"), or a stale reference.
+		return "", false
+	case dirOnly && !repo.empty():
+		return "", false // a folder that doesn't exist, e.g. in a tree diagram
+	case dirOnly:
+		return clean + "/**", true
+	case hasExt(segs[len(segs)-1]):
 		return clean, true
 	}
-	return "", false // "and/or", "io/fs", "text/plain": prose or imports
+	return "", false
 }
 
 // bareName handles a name with no slash: a glob with an extension, or a
 // file name that exists somewhere in the repo.
 func bareName(tok string, repo *Repo) (string, bool) {
 	if strings.Contains(tok, "*") {
-		if hasExt(tok) {
-			return "**/" + tok, true
+		p := "**/" + tok
+		if hasExt(tok) && (repo.empty() || repo.matchesAny(p)) {
+			return p, true
 		}
 		return "", false
 	}
-	switch {
-	case repo.isDir(tok):
-		return tok + "/**", true
-	case repo.isFile(tok):
+	// A bare folder name ("docs", "build") is too often an ordinary word,
+	// so only files count here.
+	if repo.isFile(tok) {
 		return tok, true
-	case repo.hasBase(tok):
+	}
+	switch found := repo.withBase(tok); len(found) {
+	case 0:
+	case 1:
+		return found[0], true
+	default:
 		return "**/" + tok, true
 	}
 	return "", false
@@ -218,9 +259,29 @@ var stopwords = map[string]bool{
 	"work": true, "working": true, "things": true, "first": true, "core": true,
 }
 
+// proseOf drops `code spans` that hold paths (a "/" or a ".") from a
+// heading, keeping it whole if that would leave nothing.
+func proseOf(heading string) string {
+	parts := strings.Split(heading, "`")
+	var b strings.Builder
+	for i, part := range parts {
+		if i%2 == 1 && strings.ContainsAny(part, "/.") {
+			continue
+		}
+		b.WriteString(part)
+	}
+	if strings.ContainsFunc(b.String(), func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return b.String()
+	}
+	return heading
+}
+
 // GuessTriggers turns a section heading into task keywords: its distinct,
-// non-generic words of three letters or more, lowercased.
+// non-generic words of three letters or more, lowercased. Code spans like
+// "(`internal/audit`)" are paths, not topics, so they are left out unless
+// the heading is nothing but code.
 func GuessTriggers(heading string) []string {
+	heading = proseOf(heading)
 	var out []string
 	seen := map[string]bool{}
 	words := strings.FieldsFunc(strings.ToLower(heading), func(r rune) bool {

@@ -9,7 +9,7 @@ import (
 
 // keepLines is the size at or under which a section stays in the index:
 // a few lines of always-on context cost less than a module round trip.
-const keepLines = 5
+const keepLines = 3
 
 // alwaysOn are heading words that mark context every task needs.
 var alwaysOn = []string{
@@ -124,7 +124,7 @@ func (m Module) Render() string {
 func slug(heading string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(heading) {
+	for _, r := range strings.ToLower(proseOf(heading)) {
 		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
 			b.WriteRune(r)
 			dash = false

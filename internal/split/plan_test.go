@@ -124,6 +124,7 @@ func TestSlug(t *testing.T) {
 	for heading, want := range map[string]string{
 		"TUI guidelines (Playful & Minimalist)": "tui-guidelines-playful-minimalist",
 		"`crumbs init`":                         "crumbs-init",
+		"Engine (`internal/audit`)":             "engine",
 		"日本語":                                   "section",
 	} {
 		if got := uniqueName(slug(heading), used); got != want {
