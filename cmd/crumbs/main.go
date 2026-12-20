@@ -21,6 +21,8 @@ Usage:
 Commands:
   init      scaffold .crumbs/ and a managed pointer file
             --agent claude|codex|all (default claude)
+  why       show which crumbs load for a path or task, and why
+            e.g. crumbs why src/auth/login.go "fix oauth"
   sync      rebuild pointer files from .crumbs/index.md   (planned)
   hook      log agent lifecycle hook events              (planned)
   lint      flag oversized, unused, or stale crumbs      (planned)
@@ -54,6 +56,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return runInit(dir, args[1:], stdout, stderr)
+	case "why":
+		dir, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, "crumbs:", err)
+			return 1
+		}
+		return runWhy(dir, args[1:], stdout, stderr)
 	case "sync", "hook", "lint", "tui":
 		fmt.Fprintf(stderr, "crumbs %s: not implemented yet\n", args[0])
 		return 1
