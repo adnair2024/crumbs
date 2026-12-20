@@ -21,6 +21,8 @@ Usage:
 Commands:
   init      scaffold .crumbs/ and a managed pointer file
             --agent claude|codex|all (default claude)
+  split     break an existing CLAUDE.md or AGENTS.md into .crumbs/
+            --dry-run to preview, --replace to swap in a managed pointer
   why       show which crumbs load for a path or task, and why
             e.g. crumbs why src/auth/login.go "fix oauth"
   sync      rebuild pointer files from .crumbs/index.md   (planned)
@@ -56,11 +58,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return runInit(dir, args[1:], stdout, stderr)
-	case "why":
+	case "why", "split":
 		dir, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintln(stderr, "crumbs:", err)
 			return 1
+		}
+		if args[0] == "split" {
+			return runSplit(dir, args[1:], stdout, stderr)
 		}
 		return runWhy(dir, args[1:], stdout, stderr)
 	case "sync", "hook", "lint", "tui":
