@@ -25,9 +25,9 @@ Commands:
             --dry-run to preview, --replace to swap in a managed pointer
   why       show which crumbs load for a path or task, and why
             e.g. crumbs why src/auth/login.go "fix oauth"
-  sync      rebuild pointer files from .crumbs/index.md   (planned)
   hook      handle an agent hook: load matching crumbs into the session
             --agent claude (installed by init into .claude/settings.json)
+  sync      rebuild pointer files from .crumbs/index.md   (planned)
   lint      flag oversized, unused, or stale crumbs      (planned)
   tui       open the dashboard                           (planned)
   version   print the version
