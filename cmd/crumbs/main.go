@@ -26,7 +26,8 @@ Commands:
   why       show which crumbs load for a path or task, and why
             e.g. crumbs why src/auth/login.go "fix oauth"
   sync      rebuild pointer files from .crumbs/index.md   (planned)
-  hook      log agent lifecycle hook events              (planned)
+  hook      handle an agent hook: load matching crumbs into the session
+            --agent claude (installed by init into .claude/settings.json)
   lint      flag oversized, unused, or stale crumbs      (planned)
   tui       open the dashboard                           (planned)
   version   print the version
@@ -68,7 +69,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return runSplit(dir, args[1:], stdout, stderr)
 		}
 		return runWhy(dir, args[1:], stdout, stderr)
-	case "sync", "hook", "lint", "tui":
+	case "hook":
+		dir, _ := os.Getwd()
+		return runHook(dir, args[1:], os.Stdin, stdout, stderr, os.Getenv)
+	case "sync", "lint", "tui":
 		fmt.Fprintf(stderr, "crumbs %s: not implemented yet\n", args[0])
 		return 1
 	default:
