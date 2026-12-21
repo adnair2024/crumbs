@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -136,13 +137,27 @@ func (s *Store) Append(session string, r Record) error {
 // since its last reset. A missing log means nothing is loaded yet.
 // Unreadable lines are skipped rather than failing the hook.
 func (s *Store) Loaded(session string) (map[string]bool, error) {
-	loaded := map[string]bool{}
-	f, err := os.Open(s.path(session))
-	if errors.Is(err, fs.ErrNotExist) {
-		return loaded, nil
-	}
+	loads, _, err := s.Current(session)
 	if err != nil {
 		return nil, err
+	}
+	loaded := map[string]bool{}
+	for _, l := range loads {
+		loaded[l.Module] = true
+	}
+	return loaded, nil
+}
+
+// Current returns the loads that still count in a session: those since its
+// last reset, in the order they happened. resets is how many times the
+// session lost its context. A missing log is an empty session.
+func (s *Store) Current(session string) (loads []Load, resets int, err error) {
+	f, err := os.Open(s.path(session))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
 	}
 	defer f.Close()
 
@@ -154,11 +169,35 @@ func (s *Store) Loaded(session string) (map[string]bool, error) {
 			continue
 		}
 		if r.Reset {
-			loaded = map[string]bool{}
+			loads = nil
+			resets++
 		}
-		for _, l := range r.Loads {
-			loaded[l.Module] = true
+		loads = append(loads, r.Loads...)
+	}
+	return loads, resets, sc.Err()
+}
+
+// Latest returns the session whose log changed most recently, or ok ==
+// false when there are no session logs yet.
+func (s *Store) Latest() (session string, ok bool) {
+	dir := filepath.Join(s.crumbs, filepath.FromSlash(Dir))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	var newest time.Time
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || filepath.Ext(name) != ".jsonl" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if !ok || info.ModTime().After(newest) {
+			session, newest, ok = strings.TrimSuffix(name, ".jsonl"), info.ModTime(), true
 		}
 	}
-	return loaded, sc.Err()
+	return session, ok
 }

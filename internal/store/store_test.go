@@ -122,3 +122,32 @@ func TestLockBreaksStaleLock(t *testing.T) {
 	}
 	rel()
 }
+
+func TestCurrentAndLatest(t *testing.T) {
+	s := New(t.TempDir())
+	if _, ok := s.Latest(); ok {
+		t.Error("Latest found a session in an empty store")
+	}
+	now := time.Now()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.Append("old", Record{Time: now, Loads: []Load{{Module: "a"}}}))
+	must(s.Append("new", Record{Time: now, Loads: []Load{{Module: "a", Rule: "path"}}}))
+	must(s.Append("new", Record{Time: now, Reset: true}))
+	must(s.Append("new", Record{Time: now, Loads: []Load{{Module: "b", Rule: "trigger"}, {Module: "c", Rule: "read"}}}))
+	past := now.Add(-time.Hour)
+	must(os.Chtimes(s.path("old"), past, past))
+
+	if got, ok := s.Latest(); !ok || got != "new" {
+		t.Errorf("Latest = %q, %v; want new", got, ok)
+	}
+	loads, resets, err := s.Current("new")
+	must(err)
+	if resets != 1 || len(loads) != 2 || loads[0].Module != "b" || loads[1].Module != "c" {
+		t.Errorf("Current = %+v, resets %d", loads, resets)
+	}
+}

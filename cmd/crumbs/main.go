@@ -25,6 +25,8 @@ Commands:
             --dry-run to preview, --replace to swap in a managed pointer
   why       show which crumbs load for a path or task, and why
             e.g. crumbs why src/auth/login.go "fix oauth"
+  stats     show what this agent session loaded and the tokens saved
+            --session ID (default: the most recent session)
   hook      handle an agent hook: load matching crumbs into the session
             --agent claude (installed by init into .claude/settings.json)
   sync      rebuild managed pointer files from .crumbs/
@@ -60,6 +62,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return runInit(dir, args[1:], stdout, stderr)
+	case "stats":
+		dir, _ := os.Getwd()
+		return runStats(dir, args[1:], os.Stdin, stdout, stderr)
 	case "why", "split", "sync":
 		dir, err := os.Getwd()
 		if err != nil {
