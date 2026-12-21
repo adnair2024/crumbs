@@ -257,6 +257,14 @@ var stopwords = map[string]bool{
 	"general": true, "misc": true, "other": true, "more": true, "details": true,
 	"section": true, "rules": true, "tips": true, "info": true, "stuff": true,
 	"work": true, "working": true, "things": true, "first": true, "core": true,
+	// Everyday words that show up in almost any prompt ("check the tests",
+	// "fix the layout"), so a module triggered by them loads all the time.
+	"check": true, "checks": true, "fix": true, "fixes": true, "run": true,
+	"make": true, "step": true, "steps": true, "change": true, "changes": true,
+	"update": true, "file": true, "files": true, "code": true, "project": true,
+	"stack": true, "layout": true, "structure": true, "overview": true,
+	"style": true, "setup": true, "usage": true, "help": true, "list": true,
+	"conventions": true, "basics": true, "quick": true, "start": true,
 }
 
 // proseOf drops `code spans` that hold paths (a "/" or a ".") from a

@@ -87,7 +87,10 @@ func TestGuessTriggers(t *testing.T) {
 		"How to use the `auth` service":   {"auth", "service"},
 		"Notes":                           nil,
 		"TUI guidelines (Playful & lean)": {"tui", "playful", "lean"},
-		"Adding a check, step by step":    {"check", "step"},
+		"Adding a check, step by step":    nil,
+		"Stack":                           nil,
+		"Layout and project structure":    nil,
+		"Release checklist":               {"release", "checklist"},
 	} {
 		if got := GuessTriggers(heading); !reflect.DeepEqual(got, want) {
 			t.Errorf("GuessTriggers(%q) = %q, want %q", heading, got, want)
