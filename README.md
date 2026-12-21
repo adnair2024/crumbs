@@ -106,6 +106,18 @@ echo "$(echo "$input" | your-existing-status) | $(echo "$input" | crumbs stats -
 
 It prints nothing outside a crumbs project, so it's safe to leave on everywhere.
 
+### Check that it works
+
+In a repo where you've run `crumbs init`, one short Claude Code session shows whether the hooks are live:
+
+1. Run `/hooks` in Claude Code. You should see `crumbs hook --agent claude` under SessionStart, UserPromptSubmit, and PreToolUse.
+2. Ask Claude to read a file that one of your modules' `paths` covers, and ask what project rules it was given for that area. It should quote that module without being told to open it.
+3. Type `/crumbs`. The module shows as loaded, with the glob that matched.
+4. Ask Claude to read a second file covered by the same module. `/crumbs` still lists it once.
+5. Run `/compact`, then read a matching file again. The module loads again, and `/crumbs` says the context was compacted.
+
+If nothing loads, check `crumbs why <that file>` first. If `why` shows a match but the session doesn't, `crumbs` probably isn't on the `PATH` Claude Code was started with. `claude --debug` prints each hook's output and errors.
+
 ## The `.crumbs/` format
 
 ```
