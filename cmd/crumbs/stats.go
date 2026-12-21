@@ -95,8 +95,12 @@ func runStats(dir string, args []string, stdin io.Reader, stdout, stderr io.Writ
 	fl := flag.NewFlagSet("stats", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	session := fl.String("session", "", "agent session id (default: the most recent session)")
+	line := fl.Bool("statusline", false, "print one short line for Claude Code's status line, reading its JSON on stdin")
 	if err := fl.Parse(args); err != nil {
 		return 2
+	}
+	if *line {
+		return runStatusLine(dir, stdin, stdout)
 	}
 	if *session == "${CLAUDE_SESSION_ID}" { // left unexpanded by an older Claude Code
 		*session = ""

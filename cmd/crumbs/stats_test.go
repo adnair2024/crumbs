@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,5 +55,34 @@ func TestStatsWithoutCrumbs(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runStats(t.TempDir(), nil, nil, &out, &errOut); code != 1 {
 		t.Errorf("exit %d, want 1", code)
+	}
+}
+
+func TestStatusLine(t *testing.T) {
+	dir := whyRepo(t)
+	callHook(t, dir, readEvent(dir, "s1", filepath.Join(dir, "src", "auth", "login.go")))
+
+	status := func(input string) string {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := runStats(t.TempDir(), []string{"--statusline"}, strings.NewReader(input), &out, &errOut); code != 0 {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+		return out.String()
+	}
+
+	got := status(fmt.Sprintf(`{"session_id":"s1","workspace":{"current_dir":%q,"project_dir":%q}}`, dir, dir))
+	if !strings.HasPrefix(got, "crumbs 1/2 · ~") || strings.Count(got, "\n") != 1 {
+		t.Errorf("status line = %q", got)
+	}
+	if got := status(fmt.Sprintf(`{"session_id":"new","cwd":%q}`, dir)); !strings.HasPrefix(got, "crumbs 0/2") {
+		t.Errorf("fresh session = %q", got)
+	}
+	// Outside a crumbs project, or with bad input: print nothing.
+	if got := status(`{"session_id":"s1","cwd":"/"}`); got != "" {
+		t.Errorf("outside crumbs = %q", got)
+	}
+	if got := status(`not json`); got != "" {
+		t.Errorf("bad input = %q", got)
 	}
 }

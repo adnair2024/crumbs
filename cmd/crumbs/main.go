@@ -26,7 +26,7 @@ Commands:
   why       show which crumbs load for a path or task, and why
             e.g. crumbs why src/auth/login.go "fix oauth"
   stats     show what this agent session loaded and the tokens saved
-            --session ID (default: the most recent session)
+            --session ID, --statusline (for Claude Code's status line)
   hook      handle an agent hook: load matching crumbs into the session
             --agent claude (installed by init into .claude/settings.json)
   sync      rebuild managed pointer files from .crumbs/
