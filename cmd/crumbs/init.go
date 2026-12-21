@@ -70,6 +70,24 @@ func runInit(dir string, args []string, stdout, stderr io.Writer) int {
 	}
 
 	root := filepath.Join(dir, spec.Dir)
+	// A hand-written pointer file means the repo's rules live there, not in
+	// .crumbs/ yet. Stop before writing anything: a starter .crumbs/ would
+	// block `crumbs split`, and hooks would load modules that don't exist.
+	if clash := unmanagedPointers(dir, targets); len(clash) > 0 {
+		_, statErr := os.Stat(filepath.Join(root, spec.IndexFile))
+		for _, name := range clash {
+			if statErr == nil {
+				fmt.Fprintf(stderr, "  ! %s already exists and isn't managed by crumbs; "+
+					"move anything left in it into %s/%s, delete it, and rerun init\n", name, spec.Dir, spec.IndexFile)
+			} else {
+				fmt.Fprintf(stderr, "  ! %s already exists and isn't managed by crumbs; "+
+					"run `crumbs split --replace %s` to move its rules into %s/, then rerun init\n", name, name, spec.Dir)
+			}
+		}
+		fmt.Fprintln(stderr, "crumbs init: nothing written")
+		return 1
+	}
+
 	files := []struct{ path, content string }{
 		{filepath.Join(root, spec.IndexFile), starterIndex},
 		{filepath.Join(root, spec.ModulesDir, "testing.md"), starterModule},
@@ -130,6 +148,19 @@ func runInit(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "crumbs: trail laid. Edit .crumbs/index.md to get started.")
 	}
 	return code
+}
+
+// unmanagedPointers lists the targets' pointer files that exist but weren't
+// written by crumbs.
+func unmanagedPointers(dir string, targets []sync.Target) []string {
+	var out []string
+	for _, t := range targets {
+		raw, err := os.ReadFile(filepath.Join(dir, t.File))
+		if err == nil && !sync.IsManaged(raw) {
+			out = append(out, t.File)
+		}
+	}
+	return out
 }
 
 func hasAgent(targets []sync.Target, agent string) bool {

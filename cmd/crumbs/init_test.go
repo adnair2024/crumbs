@@ -86,6 +86,15 @@ func TestInitRefusesHandWrittenPointer(t *testing.T) {
 	if string(got) != "# hand written\n" {
 		t.Errorf("CLAUDE.md changed: %q", got)
 	}
+	if !strings.Contains(errOut.String(), "crumbs split --replace CLAUDE.md") {
+		t.Errorf("no split hint: %q", errOut.String())
+	}
+	// Nothing else is written, so split can still run afterwards.
+	for _, p := range []string{spec.Dir, ".claude"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+			t.Errorf("%s written despite the refusal", p)
+		}
+	}
 }
 
 func TestInitUnknownAgent(t *testing.T) {
