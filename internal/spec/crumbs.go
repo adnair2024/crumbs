@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -90,6 +91,28 @@ func LoadFS(fsys fs.FS) (*Crumbs, error) {
 	}
 	sort.Slice(c.Modules, func(i, j int) bool { return c.Modules[i].Name < c.Modules[j].Name })
 	return c, nil
+}
+
+// Lines is the number of lines in the module body.
+func (m Module) Lines() int { return countLines(m.Body) }
+
+// Find walks up from dir to the nearest folder that holds a .crumbs/index.md
+// and returns that folder (the repo root as far as crumbs is concerned).
+func Find(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, Dir, IndexFile)); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", ErrNoIndex
+		}
+		dir = parent
+	}
 }
 
 // MatchPath returns the first of the module's path patterns that matches

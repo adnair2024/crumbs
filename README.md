@@ -24,7 +24,38 @@ crumbs init                # .crumbs/ plus a managed CLAUDE.md
 crumbs init --agent all    # also write AGENTS.md for Codex
 ```
 
-`init` never overwrites files you wrote. If you already have a hand-written `CLAUDE.md`, move its rules into `.crumbs/index.md`, delete it, and run `init` again.
+`init` never overwrites files you wrote. For Claude Code it also adds the crumbs hooks to `.claude/settings.json` (skip with `--no-hooks`).
+
+### Already have a big CLAUDE.md?
+
+Let crumbs break it up for you:
+
+```sh
+crumbs split --dry-run     # preview: what stays in the index, what becomes a module
+crumbs split               # write .crumbs/, leave CLAUDE.md alone
+crumbs split --replace     # also back up CLAUDE.md to .crumbs/.local/ and swap in a managed pointer
+crumbs init                # add the Claude Code hooks
+```
+
+`split` cuts the file at its main headings. Short sections and always-on ones (commands, overview, hard rules) stay in `index.md`; the rest become modules. Each module's `paths` come from the files and folders its section mentions (checked against your repo), and its `triggers` come from the heading. The guesses are marked in each module's frontmatter, so give them a quick look. `split` never touches an existing `.crumbs/` folder.
+
+### Why did (or didn't) that load?
+
+```sh
+crumbs why src/auth/login.go
+crumbs why src/auth/login.go "fix the oauth refresh"
+crumbs why --task "add a migration"
+```
+
+```
+  always  .crumbs/index.md          42 lines, every session
+  ✓ load  .crumbs/modules/auth.md   src/auth/login.go matches src/auth/**
+  · skip  .crumbs/modules/db.md
+
+1 of 2 modules would load (61 of 120 lines).
+```
+
+`why` shows which crumbs would load and the glob or trigger that matched, without running an agent.
 
 ## The `.crumbs/` format
 
@@ -60,11 +91,24 @@ The generated `CLAUDE.md` / `AGENTS.md` holds the index plus a short map of modu
 
 | Command | Status | What it does |
 | --- | --- | --- |
-| `crumbs init` | ready | Scaffold `.crumbs/` and write managed pointer files |
+| `crumbs init` | ready | Scaffold `.crumbs/`, write managed pointer files, install Claude Code hooks |
+| `crumbs split` | ready | Break an existing `CLAUDE.md` or `AGENTS.md` into `.crumbs/` |
+| `crumbs why <path or task>` | ready | Show which crumbs would load and which rule matched |
+| `crumbs hook --agent claude` | ready | Load matching modules into a Claude Code session as it works |
+| `crumbs hook --agent gemini\|codex` | planned | The same for Gemini CLI and Codex CLI |
 | `crumbs sync` | planned | Rebuild pointer files after editing `.crumbs/` |
 | `crumbs lint` | planned | Flag oversized, unused, or stale modules |
-| `crumbs hook --agent <name>` | planned | Log which crumbs an agent loaded and the tokens saved |
 | `crumbs` / `crumbs tui` | planned | Dashboard: token budget, active focus, health and drift |
+
+## How loading works in Claude Code
+
+The managed `CLAUDE.md` lists every module and when to read it, but an agent can skip that. The hooks `init` installs make it automatic:
+
+- **Before Read, Edit, Write, Glob, or Grep:** if the file matches a module's `paths`, crumbs adds that module to the session.
+- **When you send a prompt:** modules whose `triggers` it mentions are added.
+- **After `/clear` or compaction:** crumbs forgets what it loaded, so modules come back when they match again.
+
+Each module is added once per session, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run. If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
 
 ## Development
 

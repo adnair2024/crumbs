@@ -18,7 +18,7 @@ func TestInitScaffoldsAndWritesPointer(t *testing.T) {
 		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
 	}
 
-	for _, rel := range []string{".crumbs/index.md", ".crumbs/modules/testing.md", ".crumbs/.gitignore", "CLAUDE.md"} {
+	for _, rel := range []string{".crumbs/index.md", ".crumbs/modules/testing.md", ".crumbs/.gitignore", "CLAUDE.md", ".claude/settings.json"} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}
@@ -92,5 +92,52 @@ func TestInitUnknownAgent(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runInit(t.TempDir(), []string{"--agent", "gpt"}, &out, &errOut); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
+func TestInitInstallsHooksOnlyForClaude(t *testing.T) {
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, []string{"--agent", "codex"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); err == nil {
+		t.Error("Claude hooks installed for --agent codex")
+	}
+
+	if code := runInit(dir, []string{"--agent", "claude", "--no-hooks"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); err == nil {
+		t.Error("hooks installed despite --no-hooks")
+	}
+
+	out.Reset()
+	if code := runInit(dir, nil, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
+	if !strings.Contains(string(settings), "crumbs hook --agent claude") {
+		t.Errorf("settings:\n%s", settings)
+	}
+	out.Reset()
+	runInit(dir, nil, &out, &errOut)
+	if !strings.Contains(out.String(), "already has crumbs hooks") {
+		t.Errorf("rerun output:\n%s", out.String())
+	}
+}
+
+func TestInitReportsBadSettings(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{".claude/settings.json": "{not json"})
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, nil, &out, &errOut); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "couldn't add crumbs hooks") {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "CLAUDE.md")); err != nil {
+		t.Error("pointer not written when only the hooks failed")
 	}
 }

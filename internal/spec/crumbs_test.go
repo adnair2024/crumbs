@@ -2,6 +2,8 @@ package spec
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -109,5 +111,27 @@ func TestModuleMatchTask(t *testing.T) {
 		if _, got := m.MatchTask(text); got != want {
 			t.Errorf("MatchTask(%q) = %v, want %v", text, got, want)
 		}
+	}
+}
+
+func TestFind(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, Dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, Dir, IndexFile), []byte("# x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deep := filepath.Join(root, "src", "auth")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Find(deep)
+	if err != nil || got != root {
+		t.Errorf("Find(%s) = %q, %v; want %q", deep, got, err, root)
+	}
+	if _, err := Find(t.TempDir()); !errors.Is(err, ErrNoIndex) {
+		t.Errorf("Find in empty dir: err = %v, want ErrNoIndex", err)
 	}
 }

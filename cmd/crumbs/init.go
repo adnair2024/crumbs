@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/adnair2024/crumbs/internal/hooks"
 	"github.com/adnair2024/crumbs/internal/spec"
 	"github.com/adnair2024/crumbs/internal/sync"
 )
@@ -50,12 +51,14 @@ written and run in this repo.
 // localIgnore keeps crumbs telemetry out of git.
 const localIgnore = ".local/\n"
 
-// runInit scaffolds .crumbs/ in dir (if missing) and writes pointer files
-// for the chosen agents. Existing crumbs files are never overwritten.
+// runInit scaffolds .crumbs/ in dir (if missing), writes pointer files for
+// the chosen agents, and, for Claude Code, adds the crumbs hooks to
+// .claude/settings.json. Existing crumbs files are never overwritten.
 func runInit(dir string, args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("init", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	agents := fl.String("agent", "claude", "pointer files to write: "+agentNames()+", or all")
+	noHooks := fl.Bool("no-hooks", false, "don't add crumbs hooks to .claude/settings.json")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
@@ -110,10 +113,32 @@ func runInit(dir string, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "  = %s is up to date\n", t.File)
 		}
 	}
+	if !*noHooks && hasAgent(targets, "claude") {
+		settings := filepath.Join(dir, ".claude", "settings.json")
+		changed, err := hooks.InstallClaude(settings)
+		switch {
+		case err != nil:
+			fmt.Fprintf(stderr, "  ! couldn't add crumbs hooks: %v\n    fix the file or rerun with --no-hooks\n", err)
+			code = 1
+		case changed:
+			fmt.Fprintln(stdout, "  + .claude/settings.json (crumbs hooks load modules as Claude works)")
+		default:
+			fmt.Fprintln(stdout, "  = .claude/settings.json already has crumbs hooks")
+		}
+	}
 	if code == 0 {
 		fmt.Fprintln(stdout, "crumbs: trail laid. Edit .crumbs/index.md to get started.")
 	}
 	return code
+}
+
+func hasAgent(targets []sync.Target, agent string) bool {
+	for _, t := range targets {
+		if t.Agent == agent {
+			return true
+		}
+	}
+	return false
 }
 
 func pickTargets(names string) ([]sync.Target, error) {

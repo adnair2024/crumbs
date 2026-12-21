@@ -20,9 +20,14 @@ Usage:
 
 Commands:
   init      scaffold .crumbs/ and a managed pointer file
-            --agent claude|codex|all (default claude)
+            --agent claude|codex|all (default claude), --no-hooks
+  split     break an existing CLAUDE.md or AGENTS.md into .crumbs/
+            --dry-run to preview, --replace to swap in a managed pointer
+  why       show which crumbs load for a path or task, and why
+            e.g. crumbs why src/auth/login.go "fix oauth"
+  hook      handle an agent hook: load matching crumbs into the session
+            --agent claude (installed by init into .claude/settings.json)
   sync      rebuild pointer files from .crumbs/index.md   (planned)
-  hook      log agent lifecycle hook events              (planned)
   lint      flag oversized, unused, or stale crumbs      (planned)
   tui       open the dashboard                           (planned)
   version   print the version
@@ -54,7 +59,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return runInit(dir, args[1:], stdout, stderr)
-	case "sync", "hook", "lint", "tui":
+	case "why", "split":
+		dir, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, "crumbs:", err)
+			return 1
+		}
+		if args[0] == "split" {
+			return runSplit(dir, args[1:], stdout, stderr)
+		}
+		return runWhy(dir, args[1:], stdout, stderr)
+	case "hook":
+		dir, _ := os.Getwd()
+		return runHook(dir, args[1:], os.Stdin, stdout, stderr, os.Getenv)
+	case "sync", "lint", "tui":
 		fmt.Fprintf(stderr, "crumbs %s: not implemented yet\n", args[0])
 		return 1
 	default:
