@@ -65,6 +65,32 @@ func TestHookLoadsMatchingModuleOnce(t *testing.T) {
 	}
 }
 
+func TestHookParallelCallsLoadOnce(t *testing.T) {
+	dir := whyRepo(t)
+	file := filepath.Join(dir, "src", "auth", "login.go")
+	for round := 0; round < 20; round++ {
+		session := fmt.Sprintf("par%d", round)
+		results := make(chan string, 6)
+		for i := 0; i < cap(results); i++ {
+			go func() {
+				var out, errOut bytes.Buffer
+				env := func(string) string { return "" }
+				runHook(dir, []string{"--agent", "claude"}, strings.NewReader(readEvent(dir, session, file)), &out, &errOut, env)
+				results <- out.String()
+			}()
+		}
+		loaded := 0
+		for i := 0; i < cap(results); i++ {
+			if strings.Contains(<-results, "auth.md") {
+				loaded++
+			}
+		}
+		if loaded != 1 {
+			t.Fatalf("round %d: auth.md injected %d times by parallel calls, want 1", round, loaded)
+		}
+	}
+}
+
 func TestHookPromptTrigger(t *testing.T) {
 	dir := whyRepo(t)
 	got := callHook(t, dir, `{"session_id":"s1","cwd":"`+dir+`","hook_event_name":"UserPromptSubmit","prompt":"write a migration for users"}`)

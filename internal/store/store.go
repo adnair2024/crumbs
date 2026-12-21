@@ -16,6 +16,17 @@ import (
 	"time"
 )
 
+// Lock timing. Claude Code runs the hooks of parallel tool calls at the
+// same time, so two calls can race to load the same module. Holding a
+// per-session lock across "what's loaded" and "record the load" stops
+// that. A hook must never hang the agent, so waiting is short, and a lock
+// left behind by a killed process is broken once it is stale.
+const (
+	lockWait  = 2 * time.Second
+	lockPoll  = 5 * time.Millisecond
+	lockStale = 10 * time.Second
+)
+
 // Dir is the telemetry folder inside .crumbs/.
 const Dir = ".local/sessions"
 
@@ -67,6 +78,37 @@ func safeName(s string) bool {
 		}
 	}
 	return true
+}
+
+// Lock takes the session's lock and returns the function that releases
+// it. If the lock can't be had in time, Lock gives up and returns ok ==
+// false with a no-op release: the caller should carry on unlocked, since a
+// duplicate load is better than a stuck agent.
+func (s *Store) Lock(session string) (release func(), ok bool) {
+	p := s.path(session) + ".lock"
+	noop := func() {}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return noop, false
+	}
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(p) }, true
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return noop, false
+		}
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > lockStale {
+			os.Remove(p) // left by a killed hook
+			continue
+		}
+		if time.Now().After(deadline) {
+			return noop, false
+		}
+		time.Sleep(lockPoll)
+	}
 }
 
 // Append adds a record to the session's log.

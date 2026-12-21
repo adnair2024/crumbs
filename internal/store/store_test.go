@@ -74,3 +74,51 @@ func TestPathKeepsSessionIdsInside(t *testing.T) {
 		t.Errorf("safe id renamed: %s", got)
 	}
 }
+
+func TestLockExcludes(t *testing.T) {
+	s := New(t.TempDir())
+	release, ok := s.Lock("abc")
+	if !ok {
+		t.Fatal("first lock failed")
+	}
+	// A second taker waits, then gives up without the lock.
+	start := time.Now()
+	if _, ok := s.Lock("abc"); ok {
+		t.Fatal("lock taken twice")
+	}
+	if time.Since(start) < lockWait {
+		t.Errorf("gave up after %v, want at least %v", time.Since(start), lockWait)
+	}
+	// Other sessions aren't blocked.
+	if rel, ok := s.Lock("other"); !ok {
+		t.Error("other session blocked")
+	} else {
+		rel()
+	}
+	release()
+	if rel, ok := s.Lock("abc"); !ok {
+		t.Error("lock not released")
+	} else {
+		rel()
+	}
+}
+
+func TestLockBreaksStaleLock(t *testing.T) {
+	s := New(t.TempDir())
+	p := s.path("abc") + ".lock"
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+	rel, ok := s.Lock("abc")
+	if !ok {
+		t.Fatal("stale lock not broken")
+	}
+	rel()
+}

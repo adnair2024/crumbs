@@ -81,6 +81,11 @@ func handleHook(dir string, e hooks.Event, projectDir string, now time.Time) (st
 	if err != nil {
 		return "", err
 	}
+	// Parallel tool calls fire hooks at once; hold the session lock from
+	// reading what's loaded to recording new loads so each module goes in
+	// once.
+	unlock, _ := st.Lock(e.Session)
+	defer unlock()
 	have, err := st.Loaded(e.Session)
 	if err != nil {
 		return "", err
