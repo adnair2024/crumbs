@@ -6,7 +6,7 @@ Leave your agent a trail, not a wall. A tiny Go CLI + TUI that keeps AI agent co
 
 A single `CLAUDE.md` or `AGENTS.md` that holds every rule gets loaded on every turn, whether the task needs it or not. crumbs splits that context into a lean, always-on index and small modules ("breadcrumbs") that are read only when the files or task at hand match them.
 
-Everything stays plain Markdown on disk. crumbs is not a wrapper or a daemon, and your repo still works if you uninstall it.
+Everything stays plain Markdown on disk. crumbs is not a wrapper or a daemon, and your repo still works if you uninstall it (see [Removing crumbs](#removing-crumbs)).
 
 ## Install
 
@@ -190,6 +190,18 @@ Each module is added once per session, even when Claude reads several matching f
   ```
 
   Everyone else still gets the index and the module list from `CLAUDE.md`. `--no-hooks` also skips the `/crumbs` command, so use `crumbs stats` in a terminal.
+
+## Removing crumbs
+
+crumbs only adds plain files, so taking it out is a few deletes:
+
+1. Open `.claude/settings.json` (or `.claude/settings.local.json`) and remove the three hook entries that run `crumbs hook --agent claude`. Remove the `statusLine` entry too, if you added crumbs there.
+2. Delete `.claude/commands/crumbs.md`.
+3. Decide what to keep as `CLAUDE.md`:
+   - To go back to your original, copy it back from the backup `split --replace` made: `cp .crumbs/.local/CLAUDE.md.orig CLAUDE.md`. That backup is gitignored, so it only exists on the machine that ran the split.
+   - To keep the current one, delete its first line, the `managed by crumbs` comment. It's plain Markdown: the index plus a list of modules. Copy into it anything from `.crumbs/modules/` you still want Claude to see.
+4. Delete `.crumbs/` once you've kept what you need.
+5. Remove the binary: `rm "$(go env GOPATH)/bin/crumbs"`.
 
 ## Development
 
