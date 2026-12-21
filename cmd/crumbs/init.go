@@ -143,6 +143,22 @@ func runInit(dir string, args []string, stdout, stderr io.Writer) int {
 		default:
 			fmt.Fprintln(stdout, "  = .claude/settings.json already has crumbs hooks")
 		}
+
+		command := filepath.Join(dir, ".claude", "commands", "crumbs.md")
+		created, err := writeIfMissing(command, hooks.ClaudeSlashCommand)
+		switch {
+		case err != nil:
+			fmt.Fprintf(stderr, "  ! couldn't add the /crumbs command: %v\n", err)
+			code = 1
+		case created:
+			fmt.Fprintln(stdout, "  + .claude/commands/crumbs.md (type /crumbs in Claude Code to see what loaded)")
+		}
+		// The status line is one setting per user, so crumbs never sets
+		// it; it only says how.
+		if code == 0 && !hooks.HasStatusLine(settings) {
+			fmt.Fprintln(stdout, "\nOptional: show crumbs in Claude Code's status line by adding this to .claude/settings.json:")
+			fmt.Fprintln(stdout, `  "statusLine": {"type": "command", "command": "crumbs stats --statusline"}`)
+		}
 	}
 	if code == 0 {
 		fmt.Fprintln(stdout, "crumbs: trail laid. Edit .crumbs/index.md to get started.")

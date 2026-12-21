@@ -129,10 +129,42 @@ func TestInitInstallsHooksOnlyForClaude(t *testing.T) {
 	if !strings.Contains(string(settings), "crumbs hook --agent claude") {
 		t.Errorf("settings:\n%s", settings)
 	}
+	if strings.Contains(string(settings), "statusLine") {
+		t.Error("init set the status line itself")
+	}
+	if !strings.Contains(out.String(), `"command": "crumbs stats --statusline"`) {
+		t.Errorf("no status line hint:\n%s", out.String())
+	}
+	command, err := os.ReadFile(filepath.Join(dir, ".claude", "commands", "crumbs.md"))
+	if err != nil || !strings.Contains(string(command), "crumbs stats --session") {
+		t.Errorf("/crumbs command not installed: %v\n%s", err, command)
+	}
 	out.Reset()
 	runInit(dir, nil, &out, &errOut)
 	if !strings.Contains(out.String(), "already has crumbs hooks") {
 		t.Errorf("rerun output:\n%s", out.String())
+	}
+}
+
+func TestInitKeepsUserCommandAndStatusLine(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		".claude/commands/crumbs.md": "my own command\n",
+		".claude/settings.json":      `{"statusLine": {"type": "command", "command": "~/bin/status"}}`,
+	})
+	var out, errOut bytes.Buffer
+	if code := runInit(dir, nil, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, ".claude", "commands", "crumbs.md")); string(got) != "my own command\n" {
+		t.Errorf("command overwritten: %q", got)
+	}
+	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
+	if !strings.Contains(string(settings), "~/bin/status") {
+		t.Errorf("status line changed:\n%s", settings)
+	}
+	if strings.Contains(out.String(), "crumbs stats --statusline") {
+		t.Errorf("hint shown though a status line is set:\n%s", out.String())
 	}
 }
 
