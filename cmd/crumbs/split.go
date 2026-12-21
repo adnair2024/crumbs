@@ -90,6 +90,9 @@ func runSplit(dir string, args []string, stdout, stderr io.Writer) int {
 	printPlan(stdout, name, plan)
 	if *dryRun {
 		fmt.Fprintln(stdout, "\nDry run: nothing written.")
+		if !*replace {
+			fmt.Fprintf(stdout, "Run `crumbs split --replace` to write these and swap %s for a managed pointer (the original is kept in %s/.local/).\n", name, spec.Dir)
+		}
 		return 0
 	}
 
@@ -106,7 +109,7 @@ func runSplit(dir string, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if !*replace {
-		fmt.Fprintf(stdout, "\n%s is unchanged. Check the guessed paths and triggers, then delete %s and run `crumbs init` to replace it with a managed pointer.\n", name, name)
+		fmt.Fprintf(stdout, "\n%s is unchanged. Check the guessed paths and triggers, then delete %s and run `crumbs init` to replace it with a managed pointer.\n(Next time, `crumbs split --replace` does both steps and keeps a backup.)\n", name, name)
 		return 0
 	}
 	return replaceSource(dir, src, raw, stdout, stderr)
