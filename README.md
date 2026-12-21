@@ -16,6 +16,21 @@ go install github.com/adnair2024/crumbs/cmd/crumbs@latest
 
 Requires Go 1.24 or newer. Builds are pure Go with no CGo.
 
+`go install` puts the `crumbs` binary in `$(go env GOPATH)/bin`, which is `~/go/bin` unless you changed it (or in `$GOBIN` if that's set). That folder needs to be on your `PATH`, because the Claude Code hooks run `crumbs` by name:
+
+```sh
+# fish
+fish_add_path ~/go/bin
+
+# bash
+echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.bashrc
+
+# zsh
+echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc
+```
+
+Open a new terminal, check that `crumbs version` works, and start Claude Code from that terminal so it inherits the same `PATH`.
+
 ## Quick start
 
 ```sh
@@ -143,7 +158,7 @@ The managed `CLAUDE.md` lists every module and when to read it, but an agent can
 - **When you send a prompt:** modules whose `triggers` it mentions are added.
 - **After `/clear` or compaction:** crumbs forgets what it loaded, so modules come back when they match again.
 
-Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run. If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
+Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run (see [Install](#install)). If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
 
 ## Development
 
