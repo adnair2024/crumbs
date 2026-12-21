@@ -6,7 +6,7 @@ Leave your agent a trail, not a wall. A tiny Go CLI + TUI that keeps AI agent co
 
 A single `CLAUDE.md` or `AGENTS.md` that holds every rule gets loaded on every turn, whether the task needs it or not. crumbs splits that context into a lean, always-on index and small modules ("breadcrumbs") that are read only when the files or task at hand match them.
 
-Everything stays plain Markdown on disk. crumbs is not a wrapper or a daemon, and your repo still works if you uninstall it.
+Everything stays plain Markdown on disk. crumbs is not a wrapper or a daemon, and your repo still works if you uninstall it (see [Removing crumbs](#removing-crumbs)).
 
 ## Install
 
@@ -15,6 +15,21 @@ go install github.com/adnair2024/crumbs/cmd/crumbs@latest
 ```
 
 Requires Go 1.24 or newer. Builds are pure Go with no CGo.
+
+`go install` puts the `crumbs` binary in `$(go env GOPATH)/bin`, which is `~/go/bin` unless you changed it (or in `$GOBIN` if that's set). That folder needs to be on your `PATH`, because the Claude Code hooks run `crumbs` by name:
+
+```sh
+# fish
+fish_add_path ~/go/bin
+
+# bash
+echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.bashrc
+
+# zsh
+echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc
+```
+
+Open a new terminal, check that `crumbs version` works, and start Claude Code from that terminal so it inherits the same `PATH`.
 
 ## Quick start
 
@@ -91,6 +106,18 @@ echo "$(echo "$input" | your-existing-status) | $(echo "$input" | crumbs stats -
 
 It prints nothing outside a crumbs project, so it's safe to leave on everywhere.
 
+### Check that it works
+
+In a repo where you've run `crumbs init`, one short Claude Code session shows whether the hooks are live:
+
+1. Run `/hooks` in Claude Code. You should see `crumbs hook --agent claude` under SessionStart, UserPromptSubmit, and PreToolUse.
+2. Ask Claude to read a file that one of your modules' `paths` covers, and ask what project rules it was given for that area. It should quote that module without being told to open it.
+3. Type `/crumbs`. The module shows as loaded, with the glob that matched.
+4. Ask Claude to read a second file covered by the same module. `/crumbs` still lists it once.
+5. Run `/compact`, then read a matching file again. The module loads again, and `/crumbs` says the context was compacted.
+
+If nothing loads, check `crumbs why <that file>` first. If `why` shows a match but the session doesn't, `crumbs` probably isn't on the `PATH` Claude Code was started with. `claude --debug` prints each hook's output and errors.
+
 ## The `.crumbs/` format
 
 ```
@@ -143,7 +170,38 @@ The managed `CLAUDE.md` lists every module and when to read it, but an agent can
 - **When you send a prompt:** modules whose `triggers` it mentions are added.
 - **After `/clear` or compaction:** crumbs forgets what it loaded, so modules come back when they match again.
 
-Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run. If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
+Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run (see [Install](#install)). If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
+
+### Working with a team
+
+`init` writes the hooks to `.claude/settings.json`, which is usually committed. Anyone who opens the repo in Claude Code without `crumbs` on their `PATH` will see a hook error each time Claude reads or edits a file. Nothing is blocked, but it's noisy. Pick one:
+
+- **Everyone installs crumbs.** Add the install line to your contributing notes. The managed `CLAUDE.md` and the modules work for everyone either way.
+- **Keep the hooks to yourself.** Run `crumbs init --no-hooks`, then add the hooks to `.claude/settings.local.json`, which Claude Code reads for your sessions only. Make sure that file is in `.gitignore`.
+
+  ```json
+  {
+    "hooks": {
+      "SessionStart": [{"matcher": "clear|compact", "hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}],
+      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}],
+      "PreToolUse": [{"matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep", "hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}]
+    }
+  }
+  ```
+
+  Everyone else still gets the index and the module list from `CLAUDE.md`. `--no-hooks` also skips the `/crumbs` command, so use `crumbs stats` in a terminal.
+
+## Removing crumbs
+
+crumbs only adds plain files, so taking it out is a few deletes:
+
+1. Open `.claude/settings.json` (or `.claude/settings.local.json`) and remove the three hook entries that run `crumbs hook --agent claude`. Remove the `statusLine` entry too, if you added crumbs there.
+2. Delete `.claude/commands/crumbs.md`.
+3. Decide what to keep as `CLAUDE.md`:
+   - To go back to your original, copy it back from the backup `split --replace` made: `cp .crumbs/.local/CLAUDE.md.orig CLAUDE.md`. That backup is gitignored, so it only exists on the machine that ran the split.
+   - To keep the current one, delete its first line, the `managed by crumbs` comment. It's plain Markdown: the index plus a list of modules. Copy into it anything from `.crumbs/modules/` you still want Claude to see.
+4. Delete `.crumbs/` once you've kept what you need.
+5. Remove the binary: `rm "$(go env GOPATH)/bin/crumbs"`.
 
 ## Development
 
