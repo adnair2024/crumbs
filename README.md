@@ -24,7 +24,9 @@ crumbs init                # .crumbs/ plus a managed CLAUDE.md
 crumbs init --agent all    # also write AGENTS.md for Codex
 ```
 
-`init` never overwrites files you wrote. For Claude Code it also adds the crumbs hooks to `.claude/settings.json` (skip with `--no-hooks`).
+`init` never overwrites files you wrote, and if your repo already has a hand-written `CLAUDE.md` it stops without writing anything and points you to `crumbs split --replace`. For Claude Code it also adds the crumbs hooks to `.claude/settings.json` and a `/crumbs` command to `.claude/commands/` (skip both with `--no-hooks`).
+
+After editing `.crumbs/`, run `crumbs sync` to rebuild the managed `CLAUDE.md` / `AGENTS.md`.
 
 ### Already have a big CLAUDE.md?
 
@@ -32,12 +34,11 @@ Let crumbs break it up for you:
 
 ```sh
 crumbs split --dry-run     # preview: what stays in the index, what becomes a module
-crumbs split               # write .crumbs/, leave CLAUDE.md alone
-crumbs split --replace     # also back up CLAUDE.md to .crumbs/.local/ and swap in a managed pointer
-crumbs init                # add the Claude Code hooks
+crumbs split --replace     # write .crumbs/, back up CLAUDE.md to .crumbs/.local/, swap in a managed pointer
+crumbs init                # add the Claude Code hooks and the /crumbs command
 ```
 
-`split` cuts the file at its main headings. Short sections and always-on ones (commands, overview, hard rules) stay in `index.md`; the rest become modules. Each module's `paths` come from the files and folders its section mentions (checked against your repo), and its `triggers` come from the heading. The guesses are marked in each module's frontmatter, so give them a quick look. `split` never touches an existing `.crumbs/` folder.
+`split` cuts the file at its main headings. Short sections and always-on ones (commands, overview, hard rules) stay in `index.md`; the rest become modules. Each module's `paths` come from the files and folders its section mentions (checked against your repo), and its `triggers` come from the heading (everyday words like "check", "fix", or "setup" are skipped, since they'd match almost any prompt). The guesses are marked in each module's frontmatter, so give them a quick look. `split` never touches an existing `.crumbs/` folder. Without `--replace` it leaves `CLAUDE.md` as it is, for you to delete before running `crumbs init`.
 
 ### Why did (or didn't) that load?
 
@@ -56,6 +57,39 @@ crumbs why --task "add a migration"
 ```
 
 `why` shows which crumbs would load and the glob or trigger that matched, without running an agent.
+
+### What did this session load?
+
+Type `/crumbs` in Claude Code (installed by `init`), or run `crumbs stats` in a terminal:
+
+```
+crumbs this session
+
+  always    .crumbs/index.md     ~895 tokens  every session
+  ✓ loaded  engine-architecture  ~400 tokens  internal/audit/ssh.go matches internal/audit/**
+  ✓ loaded  layout               ~161 tokens  internal/audit/ssh.go matches internal/audit/**
+  ✓ loaded  tui                  ~289 tokens  prompt mentioned "tui"
+
+3 of 5 modules loaded. ~1.7k of ~2.0k tokens, 14% less than loading every crumb up front.
+Token counts are estimates (about 4 characters per token).
+```
+
+Claude Code's own `/usage` can't be extended, so `/crumbs` sits beside it. `crumbs stats` shows the most recent session; pass `--session <id>` for another. Token counts are estimates until crumbs gets a real local tokenizer.
+
+To keep an eye on it without typing anything, add crumbs to Claude Code's status line in `.claude/settings.json` or `~/.claude/settings.json`:
+
+```json
+"statusLine": {"type": "command", "command": "crumbs stats --statusline"}
+```
+
+That shows a line like `crumbs 3/5 · ~1.7k of ~2.0k tok`. `init` never sets the status line for you. If you already have a status line script, add crumbs to it by passing along the JSON Claude Code sends:
+
+```sh
+input=$(cat)
+echo "$(echo "$input" | your-existing-status) | $(echo "$input" | crumbs stats --statusline)"
+```
+
+It prints nothing outside a crumbs project, so it's safe to leave on everywhere.
 
 ## The `.crumbs/` format
 
@@ -91,12 +125,13 @@ The generated `CLAUDE.md` / `AGENTS.md` holds the index plus a short map of modu
 
 | Command | Status | What it does |
 | --- | --- | --- |
-| `crumbs init` | ready | Scaffold `.crumbs/`, write managed pointer files, install Claude Code hooks |
+| `crumbs init` | ready | Scaffold `.crumbs/`, write managed pointer files, install Claude Code hooks and `/crumbs` |
 | `crumbs split` | ready | Break an existing `CLAUDE.md` or `AGENTS.md` into `.crumbs/` |
 | `crumbs why <path or task>` | ready | Show which crumbs would load and which rule matched |
+| `crumbs sync` | ready | Rebuild managed pointer files after editing `.crumbs/` (`--agent` to create more) |
+| `crumbs stats` | ready | Show what a session loaded and the estimated tokens saved (`--statusline` for one line) |
 | `crumbs hook --agent claude` | ready | Load matching modules into a Claude Code session as it works |
 | `crumbs hook --agent gemini\|codex` | planned | The same for Gemini CLI and Codex CLI |
-| `crumbs sync` | planned | Rebuild pointer files after editing `.crumbs/` |
 | `crumbs lint` | planned | Flag oversized, unused, or stale modules |
 | `crumbs` / `crumbs tui` | planned | Dashboard: token budget, active focus, health and drift |
 
@@ -108,7 +143,7 @@ The managed `CLAUDE.md` lists every module and when to read it, but an agent can
 - **When you send a prompt:** modules whose `triggers` it mentions are added.
 - **After `/clear` or compaction:** crumbs forgets what it loaded, so modules come back when they match again.
 
-Each module is added once per session, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run. If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
+Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run. If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
 
 ## Development
 

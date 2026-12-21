@@ -13,7 +13,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+)
+
+// Lock timing. Claude Code runs the hooks of parallel tool calls at the
+// same time, so two calls can race to load the same module. Holding a
+// per-session lock across "what's loaded" and "record the load" stops
+// that. A hook must never hang the agent, so waiting is short, and a lock
+// left behind by a killed process is broken once it is stale.
+const (
+	lockWait  = 2 * time.Second
+	lockPoll  = 5 * time.Millisecond
+	lockStale = 10 * time.Second
 )
 
 // Dir is the telemetry folder inside .crumbs/.
@@ -69,6 +81,37 @@ func safeName(s string) bool {
 	return true
 }
 
+// Lock takes the session's lock and returns the function that releases
+// it. If the lock can't be had in time, Lock gives up and returns ok ==
+// false with a no-op release: the caller should carry on unlocked, since a
+// duplicate load is better than a stuck agent.
+func (s *Store) Lock(session string) (release func(), ok bool) {
+	p := s.path(session) + ".lock"
+	noop := func() {}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return noop, false
+	}
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(p) }, true
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return noop, false
+		}
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > lockStale {
+			os.Remove(p) // left by a killed hook
+			continue
+		}
+		if time.Now().After(deadline) {
+			return noop, false
+		}
+		time.Sleep(lockPoll)
+	}
+}
+
 // Append adds a record to the session's log.
 func (s *Store) Append(session string, r Record) error {
 	p := s.path(session)
@@ -94,13 +137,27 @@ func (s *Store) Append(session string, r Record) error {
 // since its last reset. A missing log means nothing is loaded yet.
 // Unreadable lines are skipped rather than failing the hook.
 func (s *Store) Loaded(session string) (map[string]bool, error) {
-	loaded := map[string]bool{}
-	f, err := os.Open(s.path(session))
-	if errors.Is(err, fs.ErrNotExist) {
-		return loaded, nil
-	}
+	loads, _, err := s.Current(session)
 	if err != nil {
 		return nil, err
+	}
+	loaded := map[string]bool{}
+	for _, l := range loads {
+		loaded[l.Module] = true
+	}
+	return loaded, nil
+}
+
+// Current returns the loads that still count in a session: those since its
+// last reset, in the order they happened. resets is how many times the
+// session lost its context. A missing log is an empty session.
+func (s *Store) Current(session string) (loads []Load, resets int, err error) {
+	f, err := os.Open(s.path(session))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
 	}
 	defer f.Close()
 
@@ -112,11 +169,35 @@ func (s *Store) Loaded(session string) (map[string]bool, error) {
 			continue
 		}
 		if r.Reset {
-			loaded = map[string]bool{}
+			loads = nil
+			resets++
 		}
-		for _, l := range r.Loads {
-			loaded[l.Module] = true
+		loads = append(loads, r.Loads...)
+	}
+	return loads, resets, sc.Err()
+}
+
+// Latest returns the session whose log changed most recently, or ok ==
+// false when there are no session logs yet.
+func (s *Store) Latest() (session string, ok bool) {
+	dir := filepath.Join(s.crumbs, filepath.FromSlash(Dir))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	var newest time.Time
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || filepath.Ext(name) != ".jsonl" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if !ok || info.ModTime().After(newest) {
+			session, newest, ok = strings.TrimSuffix(name, ".jsonl"), info.ModTime(), true
 		}
 	}
-	return loaded, sc.Err()
+	return session, ok
 }

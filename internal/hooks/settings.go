@@ -188,3 +188,34 @@ func (o object) marshal() json.RawMessage {
 	b.WriteByte('}')
 	return b.Bytes()
 }
+
+// ClaudeSlashCommand is the /crumbs command crumbs installs in
+// .claude/commands/. It runs `crumbs stats` for the current session before
+// the prompt reaches Claude, so Claude only has to show the result.
+const ClaudeSlashCommand = `---
+description: Show which crumbs loaded this session and the tokens they cost
+allowed-tools: Bash(crumbs stats:*)
+disable-model-invocation: true
+---
+<!-- installed by crumbs init; safe to edit or delete -->
+
+!` + "`crumbs stats --session \"${CLAUDE_SESSION_ID}\"`" + `
+
+Show the crumbs stats above to the user exactly as printed, inside a code
+block, with no commentary.
+`
+
+// HasStatusLine reports whether the Claude Code settings file at path
+// already sets a status line. A missing or unreadable file has none.
+func HasStatusLine(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	settings, err := parseObject(raw)
+	if err != nil {
+		return false
+	}
+	_, ok := settings.get("statusLine")
+	return ok
+}
