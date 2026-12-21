@@ -172,6 +172,25 @@ The managed `CLAUDE.md` lists every module and when to read it, but an agent can
 
 Each module is added once per session, even when Claude reads several matching files at once, and a module the agent reads itself counts as loaded. A record of what loaded and why is kept in `.crumbs/.local/sessions/` (gitignored, and prompt text is never stored). `crumbs` must be on your `PATH` for the hooks to run (see [Install](#install)). If a hook hits a problem it says so on stderr and gets out of the way; it never blocks Claude.
 
+### Working with a team
+
+`init` writes the hooks to `.claude/settings.json`, which is usually committed. Anyone who opens the repo in Claude Code without `crumbs` on their `PATH` will see a hook error each time Claude reads or edits a file. Nothing is blocked, but it's noisy. Pick one:
+
+- **Everyone installs crumbs.** Add the install line to your contributing notes. The managed `CLAUDE.md` and the modules work for everyone either way.
+- **Keep the hooks to yourself.** Run `crumbs init --no-hooks`, then add the hooks to `.claude/settings.local.json`, which Claude Code reads for your sessions only. Make sure that file is in `.gitignore`.
+
+  ```json
+  {
+    "hooks": {
+      "SessionStart": [{"matcher": "clear|compact", "hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}],
+      "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}],
+      "PreToolUse": [{"matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep", "hooks": [{"type": "command", "command": "crumbs hook --agent claude"}]}]
+    }
+  }
+  ```
+
+  Everyone else still gets the index and the module list from `CLAUDE.md`. `--no-hooks` also skips the `/crumbs` command, so use `crumbs stats` in a terminal.
+
 ## Development
 
 ```sh
